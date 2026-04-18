@@ -1,3 +1,17 @@
+"""
+Nexus Portable Manager (SFTP/FTP Client and Server)
+---------------------------------------------------
+This module provides a standalone, portable application featuring both a client and 
+a server capable of handling SFTP and FTP protocols. It features a modern PyQt6/PySide6 
+graphical user interface.
+
+Key Components:
+- SessionManager: Manages the persistence of client connections.
+- SFTP/FTP Server & Worker Classes: Implements paramiko and pyftpdlib based servers.
+- Client/Transfer Workers: Handlers for threaded file transfers to ensure responsiveness.
+- SFTPApp: The main application window bridging the UI and background workers.
+"""
+
 import sys
 import os
 import threading
@@ -26,6 +40,12 @@ CHUNK_SIZE = 16384
 # Session Manager
 # ---------------------------------------------------------------------------
 class SessionManager:
+    """
+    Handles the persistence of connection credentials ("sessions") using a local JSON file.
+    
+    Provides methods to save and load named sessions (including protocol, host, port, 
+    username, and password) securely to the disk, avoiding repetitive data entry.
+    """
     def __init__(self, filepath="sessions.json"):
         self.filepath = filepath
         self.sessions = self.load()
@@ -52,7 +72,12 @@ class SessionManager:
 # SFTP server implementation (Paramiko-based)
 # ---------------------------------------------------------------------------
 class SFTPHandle(paramiko.SFTPHandle):
-    """File handle returned by SFTPServerInterface.open()."""
+    """
+    Represents a file handle returned by SFTPServerInterface.open() for the SFTP server.
+    
+    This class maps SFTP read/write operations (offset-based) to standard Python file 
+    objects acting on the local filesystem.
+    """
 
     def __init__(self, path, flags):
         super().__init__(flags)
@@ -97,7 +122,13 @@ class SFTPHandle(paramiko.SFTPHandle):
 
 
 class SFTPServerInterface(paramiko.SFTPServerInterface):
-    """Base SFTP server interface; set ROOT before use (via make_sftp_interface)."""
+    """
+    A foundational Paramiko SFTP Server interface implementation.
+    
+    Handles incoming SFTP requests (e.g., list_folder, stat, open, remove) and processes 
+    them against the local file system. It restricts operations within the defined `ROOT` 
+    directory to prevent unauthorized directory traversal.
+    """
     ROOT = "."
 
     def _realpath(self, path):
@@ -190,6 +221,12 @@ def make_sftp_interface(root_path):
 
 
 class SSHServerInterface(paramiko.ServerInterface):
+    """
+    An SSH/SFTP server interface that handles the authentication phase using Paramiko.
+    
+    Accepts client connections only if the provided username and password match the 
+    expected credentials configured for this active server session.
+    """
     def __init__(self, username, password):
         self._user = username
         self._pass = password
@@ -215,6 +252,13 @@ class SSHServerInterface(paramiko.ServerInterface):
 # Workers
 # ---------------------------------------------------------------------------
 class ServerWorker(QThread):
+    """
+    A threaded worker dedicated to hosting either an SFTP or an FTP server.
+    
+    Operates independently from the main GUI thread to prevent blockages. Handles incoming 
+    connections, starts protocol-specific server instances, and emits real-time logs back 
+    to the UI.
+    """
     log_signal = Signal(str)
 
     def __init__(self, protocol, port, root_path, user, password):
@@ -318,6 +362,12 @@ class ServerWorker(QThread):
 
 
 class ClientConnectWorker(QThread):
+    """
+    Handles background connection requests for both SFTP and FTP clients.
+    
+    Running connections on a separate thread ensures the GUI remains responsive. 
+    It communicates success or failure directly back to the main UI thread via signals.
+    """
     result_signal = Signal(bool, str)
 
     def __init__(self, protocol, host, port, user, password):
@@ -353,7 +403,12 @@ class ClientConnectWorker(QThread):
 
 
 class PauseableFile:
-    """Wraps a file-like object; blocks on pause and raises on cancel."""
+    """
+    Wraps a file-like object (used in FTP transfers) to support pause and cancel operations.
+    
+    It intercepts read/write methods and uses thread synchronization events to block 
+    the thread when paused, or raises an IOError to cleanly abort when cancelled.
+    """
 
     def __init__(self, inner, worker):
         self._inner = inner
@@ -378,6 +433,13 @@ class PauseableFile:
 
 
 class TransferWorker(QThread):
+    """
+    Executes file uploads and downloads asynchronously.
+    
+    This worker handles both FTP and SFTP file operations. It calculates real-time 
+    transfer metrics such as transfer rates, ETAs, and completion percentages. 
+    It inherently supports pausing, resuming, and canceling active transfers.
+    """
     progress_signal = Signal(str, int, str, str)  # id, percent, speed, remaining
     status_signal = Signal(str, str)               # id, status text
     finished_signal = Signal(str, bool)            # id, success
@@ -551,6 +613,13 @@ class TransferWorker(QThread):
 # GUI
 # ---------------------------------------------------------------------------
 class SFTPApp(QMainWindow):
+    """
+    The main application window for the Nexus Portable Manager.
+    
+    This class configures the PySide6 UI, manages states for client connections, 
+    handles user interactions, queues active file transfers, and controls the 
+    dedicated file server configurations.
+    """
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Nexus Portable Manager")
